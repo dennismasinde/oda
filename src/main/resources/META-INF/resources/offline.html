@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1d1218">
+    <title>You're offline</title>
+    <style>
+        html,body { height:100%; margin:0; }
+        body { display:grid; place-items:center; padding:1.5rem; box-sizing:border-box; background:#faf7f5; color:#241a14;
+            font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; text-align:center; }
+        .card { max-width:360px; padding:2.2rem 1.6rem; background:#fff; border:1px solid #eee3d8; border-radius:28px;
+            box-shadow:0 18px 50px rgba(17,39,30,.08); }
+        img { width:72px; height:72px; border-radius:18px; }
+        h1 { margin:1rem 0 .4rem; font-size:1.5rem; letter-spacing:-.04em; }
+        p { margin:0 0 1.4rem; color:#857569; line-height:1.6; }
+        button { border:0; border-radius:999px; padding:.8rem 1.6rem; background:#9f1239; color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+        button:active { background:#881337; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <img src="icons/icon-192.png" alt="">
+    <h1>You're offline</h1>
+    <p>We can't reach the shop right now. Check your connection and try again.</p>
+    <button onclick="location.reload()">Try again</button>
+</div>
+</body>
+</html>
