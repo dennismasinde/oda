@@ -62,7 +62,8 @@ class OverviewPanel extends Div {
             recent.addColumn(o -> o.getFulfilmentType().label()).setHeader("Type").setAutoWidth(true);
             recent.addColumn(o -> s.money(o.getTotal())).setHeader("Total").setAutoWidth(true);
             recent.addComponentColumn(o -> o.getStatus() == OrderStatus.PAID
-                    ? pill(o.getFulfilmentStatus().label(o.getFulfilmentType()), o.getFulfilmentStatus() == FulfilmentStatus.COMPLETED ? "pill-grey" : "pill-green")
+                    ? pill(o.getFulfilmentStatus().label(o.getFulfilmentType()), o.getFulfilmentStatus() == FulfilmentStatus.COMPLETED ? "pill-grey"
+                            : o.getFulfilmentStatus() == FulfilmentStatus.DELIVERY_FAILED ? "pill-red" : "pill-green")
                     : Ui.statusPill(o.getStatus())).setHeader("Status").setAutoWidth(true);
             recent.addColumn(o -> DATE.format(o.getCreatedAt())).setHeader("Placed").setAutoWidth(true);
             recent.setItems(s.orders.findTop200ByOrderByCreatedAtDesc().stream().limit(8).toList());

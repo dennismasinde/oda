@@ -124,7 +124,8 @@ public class MainLayout extends Div implements RouterLayout, AfterNavigationObse
             contextMenu.setOpenOnClick(true);
             contextMenu.addItem("My orders", e -> UI.getCurrent().navigate(OrdersView.class));
             Optional<AdminRole> role = auth.currentRole();
-            if (role.isPresent()) contextMenu.addItem("Administration", e -> UI.getCurrent().navigate(AdminView.class));
+            if (role.map(AdminRole::usesAdminWorkspace).orElse(false)) contextMenu.addItem("Administration", e -> UI.getCurrent().navigate(AdminView.class));
+            if (role.map(AdminRole::canDeliver).orElse(false)) contextMenu.addItem("My deliveries", e -> UI.getCurrent().navigate(DeliveriesView.class));
             contextMenu.addItem("Sign out", e -> auth.logout());
             actions.addComponentAtIndex(0, buildBell(u));   // bell, cart, account
             actions.add(trigger);
@@ -132,7 +133,8 @@ public class MainLayout extends Div implements RouterLayout, AfterNavigationObse
                     headerLink("Saved", SavedView.class));
             if (role.isPresent()) {
                 staffLinks.add(headerLink("← Back to shop", HomeView.class, false));
-                staffLinks.add(headerLink("Administration", AdminView.class, true));
+                if (role.get().usesAdminWorkspace()) staffLinks.add(headerLink("Administration", AdminView.class, true));
+                if (role.get().canDeliver()) staffLinks.add(headerLink("Deliveries", DeliveriesView.class, true));
             }
         } else {
             RouterLink signIn = new RouterLink("Sign in", SignInView.class);
@@ -218,18 +220,22 @@ public class MainLayout extends Div implements RouterLayout, AfterNavigationObse
     }
 
     /**
-     * Client pages and the administration area never share navigation: administration drops the client links, the
-     * cart and the client bottom bar (it brings its own bar on phones).
+     * Client pages and staff pages (administration, deliveries) never share navigation: staff pages drop the client
+     * links, the cart and the client bottom bar. Administration brings its own bottom bar on phones; deliveries has
+     * none, so there the staff links stay reachable under the header.
      */
     @Override
     public void afterNavigation(AfterNavigationEvent event) {
-        boolean staff = event.getLocation().getPath().startsWith("admin");
+        String path = event.getLocation().getPath();
+        boolean staff = path.startsWith("admin") || path.startsWith("deliveries");
+        boolean ownBar = path.startsWith("admin");
         bottomNav.setVisible(!staff);
         bottomBackdrop.setVisible(!staff);
         headerLinks.setVisible(!staff);
         staffLinks.setVisible(staff && staffLinks.getChildren().findAny().isPresent());
         cartLinkRef.setVisible(!staff);
         setClassName("staff-area", staff);
+        setClassName("staff-nobar", staff && !ownBar);   // deliveries has no bottom bar of its own, so keep its links under the header
         setMoreOpen(false);
     }
 

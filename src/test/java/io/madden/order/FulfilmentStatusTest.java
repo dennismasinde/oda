@@ -31,4 +31,17 @@ class FulfilmentStatusTest {
         assertTrue(READY.handoverNeedsIdCheck(FulfilmentType.PICKUP));
         assertFalse(COMPLETED.handoverNeedsIdCheck(FulfilmentType.PICKUP));
     }
+
+    @Test
+    void aFailedDeliveryIsSentOutAgainNotCompleted() {
+        assertEquals(ON_THE_WAY, FulfilmentStatus.DELIVERY_FAILED.next(FulfilmentType.DELIVERY));
+        assertFalse(FulfilmentStatus.DELIVERY_FAILED.handoverNeedsIdCheck(FulfilmentType.DELIVERY));
+        assertEquals("Delivery failed", FulfilmentStatus.DELIVERY_FAILED.label(FulfilmentType.DELIVERY));
+        assertEquals("Send out again", FulfilmentStatus.DELIVERY_FAILED.actionLabel(FulfilmentType.DELIVERY));
+    }
+
+    @Test
+    void theCustomerTrackerNeverShowsAFailedStep() {
+        assertEquals(java.util.List.of(NEW, PACKING, READY, ON_THE_WAY, COMPLETED), steps(FulfilmentType.DELIVERY));
+    }
 }

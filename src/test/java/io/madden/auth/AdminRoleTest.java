@@ -29,4 +29,23 @@ class AdminRoleTest {
             assertEquals(r == AdminRole.SUPER_ADMIN || r == AdminRole.ADMIN, r.canManageCustomers(), r.name());
         }
     }
+
+    @Test
+    void deliveryStaffOnlyDeliverAndNeverEnterTheAdminWorkspace() {
+        AdminRole r = AdminRole.DELIVERY;
+        assertTrue(r.canDeliver());
+        assertFalse(r.usesAdminWorkspace());
+        assertFalse(r.canManageOrders());
+        assertFalse(r.canManageCatalog());
+        assertFalse(r.canManageCustomers());
+        assertFalse(r.canViewReports());
+    }
+
+    @Test
+    void ownersCanCoverForRidersButOtherStaffCannotDeliver() {
+        assertTrue(AdminRole.SUPER_ADMIN.canDeliver());
+        assertTrue(AdminRole.ADMIN.canDeliver());
+        assertFalse(AdminRole.ORDER_MANAGER.canDeliver());
+        assertFalse(AdminRole.INVENTORY_MANAGER.canDeliver());
+    }
 }

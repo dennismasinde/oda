@@ -67,6 +67,17 @@ public class CustomerOrder {
     @Column(length = 320)
     private String idCheckedBy;
 
+    /** Delivery: the rider this order was handed to (email), when, and the latest outcome. All nullable (columns added later). */
+    @Column(length = 320)
+    private String assignedTo;
+    private Instant dispatchedAt;
+    private Instant deliveryUpdatedAt;
+    @Column(length = 320)
+    private String deliveryUpdatedBy;
+    /** Free text: who received the goods, or why the delivery failed. */
+    @Column(length = 300)
+    private String deliveryNote;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
     private Instant paidAt;
@@ -112,6 +123,25 @@ public class CustomerOrder {
         this.fulfilmentUpdatedAt = Instant.now();
     }
 
+    /** Hands the order to a rider (also used to send a failed delivery out again or to reassign it). */
+    void dispatchTo(String riderEmail) {
+        this.assignedTo = riderEmail;
+        this.dispatchedAt = Instant.now();
+        this.deliveryNote = null;
+    }
+
+    void recordDelivered(String actor, String note) {
+        this.deliveryUpdatedAt = Instant.now();
+        this.deliveryUpdatedBy = actor;
+        this.deliveryNote = note;
+    }
+
+    void recordDeliveryFailed(String actor, String reason) {
+        this.deliveryUpdatedAt = Instant.now();
+        this.deliveryUpdatedBy = actor;
+        this.deliveryNote = reason;
+    }
+
     void recordIdCheck(String by) {
         this.idCheckedAt = Instant.now();
         this.idCheckedBy = by;
@@ -138,6 +168,11 @@ public class CustomerOrder {
     public Instant getAgeConfirmedAt() { return ageConfirmedAt; }
     public Instant getIdCheckedAt() { return idCheckedAt; }
     public String getIdCheckedBy() { return idCheckedBy; }
+    public String getAssignedTo() { return assignedTo; }
+    public Instant getDispatchedAt() { return dispatchedAt; }
+    public Instant getDeliveryUpdatedAt() { return deliveryUpdatedAt; }
+    public String getDeliveryUpdatedBy() { return deliveryUpdatedBy; }
+    public String getDeliveryNote() { return deliveryNote; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getPaidAt() { return paidAt; }
     public List<OrderItem> getItems() { return items; }

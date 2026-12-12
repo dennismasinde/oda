@@ -4,7 +4,10 @@ import java.util.List;
 
 /** Where a PAID order is in fulfilment. Payment is tracked separately by {@link OrderStatus}. */
 public enum FulfilmentStatus {
-    NEW, PACKING, READY, ON_THE_WAY, COMPLETED;
+    NEW, PACKING, READY, ON_THE_WAY,
+    /** A delivery person could not hand the order over (unreachable, wrong address, ...). The shop sends it out again. */
+    DELIVERY_FAILED,
+    COMPLETED;
 
     /** The next step for this kind of order, or null when it is already complete. Pickup orders skip ON_THE_WAY. */
     public FulfilmentStatus next(FulfilmentType type) {
@@ -13,6 +16,7 @@ public enum FulfilmentStatus {
             case PACKING -> READY;
             case READY -> type == FulfilmentType.DELIVERY ? ON_THE_WAY : COMPLETED;
             case ON_THE_WAY -> COMPLETED;
+            case DELIVERY_FAILED -> ON_THE_WAY;
             case COMPLETED -> null;
         };
     }
@@ -29,6 +33,7 @@ public enum FulfilmentStatus {
             case PACKING -> "Being packed";
             case READY -> type == FulfilmentType.PICKUP ? "Ready for pickup" : "Packed";
             case ON_THE_WAY -> "On the way";
+            case DELIVERY_FAILED -> "Delivery failed";
             case COMPLETED -> type == FulfilmentType.PICKUP ? "Collected" : "Delivered";
         };
     }
@@ -40,6 +45,7 @@ public enum FulfilmentStatus {
             case PACKING -> "Mark packed";
             case READY -> type == FulfilmentType.DELIVERY ? "Out for delivery" : "Hand over";
             case ON_THE_WAY -> "Mark delivered";
+            case DELIVERY_FAILED -> "Send out again";
             case COMPLETED -> "";
         };
     }

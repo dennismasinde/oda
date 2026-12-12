@@ -86,6 +86,7 @@ public class AdminView extends Div implements BeforeEnterObserver, PanelHost {
         if (services.auth.currentUser().isEmpty()) { e.forwardTo(SignInView.class); return; }
         Optional<AdminAccount> admin = services.auth.currentAdmin();
         if (admin.isEmpty()) { e.forwardTo(HomeView.class); return; }
+        if (!admin.get().getRole().usesAdminWorkspace()) { e.forwardTo(DeliveriesView.class); return; }
         e.getLocation().getQueryParameters().getSingleParameter("section").ifPresent(this::show);   // e.g. from a notification
     }
 

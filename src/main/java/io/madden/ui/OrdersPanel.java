@@ -65,7 +65,7 @@ class OrdersPanel extends Div {
         List<CustomerOrder> queue = s.orders.findFulfilmentQueue(OrderStatus.PAID, FulfilmentStatus.COMPLETED);
         Div cols = new Div();
         cols.addClassName("kanban");
-        for (FulfilmentStatus st : COLUMNS) {
+        for (FulfilmentStatus st : columnsFor(queue)) {
             List<CustomerOrder> mine = queue.stream().filter(o -> o.getFulfilmentStatus() == st).toList();
             Span title = new Span(columnTitle(st) + " · " + mine.size());
             title.addClassName("kanban-title");
@@ -82,12 +82,22 @@ class OrdersPanel extends Div {
         board.add(cols);
     }
 
+    /** The usual four columns, plus "Delivery failed" while any order is waiting to be sent out again. */
+    private static List<FulfilmentStatus> columnsFor(List<CustomerOrder> queue) {
+        boolean anyFailed = queue.stream().anyMatch(o -> o.getFulfilmentStatus() == FulfilmentStatus.DELIVERY_FAILED);
+        if (!anyFailed) return COLUMNS;
+        List<FulfilmentStatus> cols = new java.util.ArrayList<>(COLUMNS);
+        cols.add(FulfilmentStatus.DELIVERY_FAILED);
+        return cols;
+    }
+
     private static String columnTitle(FulfilmentStatus st) {
         return switch (st) {
             case NEW -> "New";
             case PACKING -> "Packing";
             case READY -> "Ready";
             case ON_THE_WAY -> "On the way";
+            case DELIVERY_FAILED -> "Delivery failed";
             case COMPLETED -> "Done";
         };
     }
@@ -124,10 +134,43 @@ class OrdersPanel extends Div {
             id.addClassName("order-note");
             card.add(id);
         }
-        Button next = new Button(st.actionLabel(o.getFulfilmentType()), VaadinIcon.ARROW_RIGHT.create(), e -> advance(o, st));
-        next.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
-        next.setWidthFull();
-        card.add(next);
+        boolean delivery = o.getFulfilmentType() == FulfilmentType.DELIVERY;
+        if (delivery && o.getAssignedTo() != null && (st == FulfilmentStatus.ON_THE_WAY || st == FulfilmentStatus.DELIVERY_FAILED)) {
+            Span rider = new Span("Rider: " + o.getAssignedTo());
+            rider.addClassName("order-note");
+            card.add(rider);
+        }
+        if (st == FulfilmentStatus.DELIVERY_FAILED && o.getDeliveryNote() != null) {
+            Span why = new Span("Failed: " + o.getDeliveryNote());
+            why.addClassName("order-note");
+            card.add(why);
+        }
+        if (delivery && (st == FulfilmentStatus.READY || st == FulfilmentStatus.DELIVERY_FAILED)) {
+            // Delivery orders are handed to a named rider, who is told and who records the outcome.
+            Button send = new Button(st.actionLabel(o.getFulfilmentType()), VaadinIcon.ARROW_RIGHT.create(),
+                    e -> DeliveryDialogs.dispatch(o, () -> s.requireAdmin("Orders"), s.orderService, this::renderBoard));
+            send.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+            send.setWidthFull();
+            card.add(send);
+        } else if (delivery && st == FulfilmentStatus.ON_THE_WAY) {
+            Button done = new Button("Delivered", e ->
+                    DeliveryDialogs.delivered(o, s.shop.minAge(), () -> s.requireAdmin("Orders"), s.orderService, this::renderBoard));
+            done.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+            Button failed = new Button("Couldn't deliver", e ->
+                    DeliveryDialogs.failed(o, () -> s.requireAdmin("Orders"), s.orderService, this::renderBoard));
+            failed.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_SMALL);
+            Button change = new Button("Change rider", e ->
+                    DeliveryDialogs.dispatch(o, () -> s.requireAdmin("Orders"), s.orderService, this::renderBoard));
+            change.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+            Div row = new Div(done, failed);
+            row.addClassName("delivery-actions");
+            card.add(row, change);
+        } else {
+            Button next = new Button(st.actionLabel(o.getFulfilmentType()), VaadinIcon.ARROW_RIGHT.create(), e -> advance(o, st));
+            next.addThemeVariants(ButtonVariant.LUMO_PRIMARY, ButtonVariant.LUMO_SMALL);
+            next.setWidthFull();
+            card.add(next);
+        }
         return card;
     }
 
@@ -175,6 +218,7 @@ class OrdersPanel extends Div {
         g.addColumn(o -> s.money(o.getTotal())).setHeader("Total").setAutoWidth(true);
         g.addComponentColumn(o -> Ui.statusPill(o.getStatus())).setHeader("Payment").setAutoWidth(true);
         g.addColumn(o -> o.getStatus() == OrderStatus.PAID ? o.getFulfilmentStatus().label(o.getFulfilmentType()) : "").setHeader("Fulfilment");
+        g.addColumn(o -> o.getAssignedTo() == null ? "" : o.getAssignedTo()).setHeader("Rider");
         g.addColumn(o -> DATE.format(o.getCreatedAt())).setHeader("Placed").setAutoWidth(true);
         g.addComponentColumn(o -> {
             Button details = small("Details", null, e -> details(o.getOrderNumber()));
@@ -213,6 +257,8 @@ class OrdersPanel extends Div {
                 new Paragraph("+" + o.getContactPhone() + " · " + o.getFulfilmentType().label()));
         if (o.getFulfilmentType() == FulfilmentType.DELIVERY) v.add(new Paragraph(o.getDeliveryAddress() + ", " + o.getDeliveryArea()));
         if (o.getNotes() != null) v.add(new Paragraph("Note: " + o.getNotes()));
+        if (o.getAssignedTo() != null)
+            v.add(new Paragraph("Rider: " + o.getAssignedTo() + (o.getDeliveryNote() == null ? "" : " · Note: " + o.getDeliveryNote())));
         v.add(new Paragraph("Date of birth given: " + (o.getCustomerDob() == null ? "none" : o.getCustomerDob().toString())
                 + " · ID check: " + (o.getIdCheckedAt() == null ? "not yet" : DATE.format(o.getIdCheckedAt()) + " by " + o.getIdCheckedBy())));
         for (OrderItem i : o.getItems())

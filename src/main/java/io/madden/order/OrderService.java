@@ -1,5 +1,7 @@
 package io.madden.order;
 
+import io.madden.auth.AdminRole;
+import io.madden.auth.AdminAccountRepository;
 import io.madden.ShopConfig;
 import io.madden.auth.AdminAccount;
 import io.madden.auth.Customer;
@@ -40,10 +42,11 @@ public class OrderService {
     private final ShopStatusService status;
     private final OrderNotifier notifier;
     private final CustomerRepository customers;
+    private final AdminAccountRepository adminAccounts;
 
     public OrderService(OrderRepository orders, PricingService pricing, DeliveryFeeService fees, ShopConfig shop,
                         InventoryService inventory, ShopStatusService status, OrderNotifier notifier,
-                        CustomerRepository customers) {
+                        CustomerRepository customers, AdminAccountRepository adminAccounts) {
         this.orders = orders;
         this.pricing = pricing;
         this.fees = fees;
@@ -52,6 +55,7 @@ public class OrderService {
         this.status = status;
         this.notifier = notifier;
         this.customers = customers;
+        this.adminAccounts = adminAccounts;
     }
 
     /**
@@ -136,14 +140,118 @@ public class OrderService {
             throw new IllegalStateException("This order was just updated by someone else. The board has been refreshed.");
         FulfilmentStatus next = o.getFulfilmentStatus().next(o.getFulfilmentType());
         if (next == null) throw new IllegalStateException("This order is already complete.");
+        if (o.getFulfilmentType() == FulfilmentType.DELIVERY
+                && (expected == FulfilmentStatus.READY || expected == FulfilmentStatus.DELIVERY_FAILED))
+            throw new IllegalStateException("Choose a delivery person to send this order out.");
         if (o.getFulfilmentStatus().handoverNeedsIdCheck(o.getFulfilmentType())) {
             if (!idChecked) throw new IllegalStateException("Confirm that you checked the customer's ID before handing over.");
             o.recordIdCheck(actor.getEmail());
         }
+        if (o.getFulfilmentType() == FulfilmentType.DELIVERY && next == FulfilmentStatus.COMPLETED)
+            o.recordDelivered(actor.getEmail(), null);
         o.setFulfilmentStatus(next);
         notifier.progress(o, next);
         log.info("FULFILMENT: order={} {} -> {} by {}", orderNumber, expected, next, actor.getEmail());
         return o;
+    }
+
+    // ------------------------------------------------------------------ delivery
+
+    /** People an order can be handed to: enabled accounts that may deliver (the owners can cover for a missing rider). */
+    @Transactional(readOnly = true)
+    public List<AdminAccount> deliveryPeople() {
+        return adminAccounts.findAll().stream()
+                .filter(a -> a.isEnabled() && a.getRole().canDeliver())
+                .sorted(java.util.Comparator.comparing(AdminAccount::getEmail))
+                .toList();
+    }
+
+    /** Orders still to be delivered by this person, oldest dispatch first. */
+    @Transactional(readOnly = true)
+    public List<CustomerOrder> activeDeliveries(String email) {
+        return orders.findByAssignedToIgnoreCaseAndFulfilmentStatusOrderByDispatchedAtAsc(email, FulfilmentStatus.ON_THE_WAY);
+    }
+
+    /** Their latest finished deliveries (delivered or failed). */
+    @Transactional(readOnly = true)
+    public List<CustomerOrder> recentDeliveries(String email) {
+        return orders.findTop30ByAssignedToIgnoreCaseAndFulfilmentStatusInOrderByDeliveryUpdatedAtDesc(
+                email, List.of(FulfilmentStatus.COMPLETED, FulfilmentStatus.DELIVERY_FAILED));
+    }
+
+    /**
+     * Hands a packed order to a delivery person. Also used to send a failed delivery out again or to give one that is
+     * already out to someone else. Only order managers and owners may do this.
+     */
+    @Transactional
+    public CustomerOrder dispatch(AdminAccount actor, String orderNumber, String deliveryPersonEmail) {
+        if (actor == null || !actor.isEnabled() || !actor.getRole().canManageOrders())
+            throw new SecurityException("You are not allowed to send out orders.");
+        CustomerOrder o = orders.lockByOrderNumber(orderNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found."));
+        if (o.getStatus() != OrderStatus.PAID) throw new IllegalStateException("Only paid orders can be sent out.");
+        if (o.getFulfilmentType() != FulfilmentType.DELIVERY) throw new IllegalStateException("Only delivery orders are sent out; pickups are handed over in the shop.");
+        FulfilmentStatus before = o.getFulfilmentStatus();
+        if (before != FulfilmentStatus.READY && before != FulfilmentStatus.ON_THE_WAY && before != FulfilmentStatus.DELIVERY_FAILED)
+            throw new IllegalStateException("Pack this order before sending it out.");
+        AdminAccount rider = adminAccounts.findByEmailIgnoreCase(AdminAccount.normalize(deliveryPersonEmail))
+                .filter(AdminAccount::isEnabled)
+                .orElseThrow(() -> new IllegalArgumentException("Choose a delivery person."));
+        if (!rider.getRole().canDeliver()) throw new IllegalArgumentException(rider.getEmail() + " does not have the delivery role.");
+        String previous = o.getAssignedTo();
+        o.dispatchTo(rider.getEmail());
+        o.setFulfilmentStatus(FulfilmentStatus.ON_THE_WAY);
+        notifier.dispatched(o, rider, previous, before != FulfilmentStatus.ON_THE_WAY);
+        log.info("DISPATCH: order={} {} -> ON_THE_WAY, rider={} by {}", orderNumber, before, rider.getEmail(), actor.getEmail());
+        return o;
+    }
+
+    /**
+     * Records a successful delivery. The rider must confirm they checked the customer's ID (alcohol), and that is
+     * recorded on the order. A delivery person can only do this for orders assigned to them.
+     */
+    @Transactional
+    public CustomerOrder markDelivered(AdminAccount actor, String orderNumber, String note, boolean idChecked) {
+        CustomerOrder o = lockPaid(orderNumber);
+        requireMayRecordDelivery(actor, o);
+        if (!idChecked) throw new IllegalStateException("Confirm that you checked the customer's ID before handing over.");
+        o.recordIdCheck(actor.getEmail());
+        o.recordDelivered(actor.getEmail(), clean(note));
+        o.setFulfilmentStatus(FulfilmentStatus.COMPLETED);
+        notifier.progress(o, FulfilmentStatus.COMPLETED);
+        log.info("DELIVERED: order={} by {}", orderNumber, actor.getEmail());
+        return o;
+    }
+
+    /** Records a failed attempt; a reason is required so the shop knows what to do next. */
+    @Transactional
+    public CustomerOrder markDeliveryFailed(AdminAccount actor, String orderNumber, String reason) {
+        if (isBlank(reason)) throw new IllegalArgumentException("Say why the delivery failed.");
+        CustomerOrder o = lockPaid(orderNumber);
+        requireMayRecordDelivery(actor, o);
+        o.recordDeliveryFailed(actor.getEmail(), clean(reason));
+        o.setFulfilmentStatus(FulfilmentStatus.DELIVERY_FAILED);
+        notifier.deliveryFailed(o, actor.getEmail(), o.getDeliveryNote());
+        log.info("DELIVERY FAILED: order={} by {} ({})", orderNumber, actor.getEmail(), o.getDeliveryNote());
+        return o;
+    }
+
+    private CustomerOrder lockPaid(String orderNumber) {
+        CustomerOrder o = orders.lockByOrderNumber(orderNumber)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found."));
+        if (o.getStatus() != OrderStatus.PAID) throw new IllegalStateException("Only paid orders can be delivered.");
+        return o;
+    }
+
+    /** A delivery person may only act on their own orders; owners and order managers may act on any that are out. */
+    private static void requireMayRecordDelivery(AdminAccount actor, CustomerOrder o) {
+        if (actor == null || !actor.isEnabled()) throw new SecurityException("Your access has ended.");
+        AdminRole r = actor.getRole();
+        if (!(r.canDeliver() || r.canManageOrders())) throw new SecurityException("You are not allowed to record deliveries.");
+        if (r == AdminRole.DELIVERY && !actor.getEmail().equalsIgnoreCase(o.getAssignedTo()))
+            throw new SecurityException("This order is not assigned to you.");
+        if (o.getFulfilmentStatus() != FulfilmentStatus.ON_THE_WAY)
+            throw new IllegalStateException("This order is not out for delivery.");
     }
 
     @Transactional(readOnly = true)

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,6 +31,14 @@ public interface OrderRepository extends JpaRepository<CustomerOrder, Long> {
     @EntityGraph(attributePaths = "items")
     @Query("select o from CustomerOrder o where o.status = :paid and o.fulfilmentStatus <> :done order by o.paidAt")
     List<CustomerOrder> findFulfilmentQueue(@Param("paid") OrderStatus paid, @Param("done") FulfilmentStatus done);
+
+    /** What a rider still has to deliver, oldest dispatch first. */
+    @EntityGraph(attributePaths = "items")
+    List<CustomerOrder> findByAssignedToIgnoreCaseAndFulfilmentStatusOrderByDispatchedAtAsc(String assignedTo, FulfilmentStatus status);
+
+    /** A rider's latest finished deliveries (delivered or failed). */
+    List<CustomerOrder> findTop30ByAssignedToIgnoreCaseAndFulfilmentStatusInOrderByDeliveryUpdatedAtDesc(
+            String assignedTo, Collection<FulfilmentStatus> status);
 
     /** Per customer: sub, number of paid orders, total spent. */
     @Query("select o.customerSub, count(o), coalesce(sum(o.total), 0) from CustomerOrder o where o.status = :paid group by o.customerSub")

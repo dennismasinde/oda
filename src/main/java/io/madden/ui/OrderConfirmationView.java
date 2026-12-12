@@ -115,6 +115,12 @@ public class OrderConfirmationView extends Div implements HasUrlParameter<String
                     done ? "Order " + order.getOrderNumber() + " is complete. Thank you for ordering from " + shop.name() + "."
                          : "Thank you! We have order " + order.getOrderNumber() + " and you can follow it below."));
             add(tracker(order));
+            if (order.getFulfilmentStatus() == FulfilmentStatus.DELIVERY_FAILED) {
+                Paragraph failed = new Paragraph("We couldn't complete your delivery. We will contact you to arrange another attempt"
+                        + (shop.phone().isBlank() ? "." : ", or call us on " + shop.phone() + "."));
+                failed.addClassName("delivery-failed-note");
+                add(failed);
+            }
             if (!done) {
                 Paragraph idNote = new Paragraph(order.getFulfilmentType() == FulfilmentType.DELIVERY
                         ? "Please have a valid ID ready for the rider. We can only hand over to someone aged " + shop.minAge() + " or over."
@@ -173,7 +179,8 @@ public class OrderConfirmationView extends Div implements HasUrlParameter<String
     private Div tracker(CustomerOrder order) {
         FulfilmentType type = order.getFulfilmentType();
         List<FulfilmentStatus> steps = FulfilmentStatus.steps(type);
-        int current = steps.indexOf(order.getFulfilmentStatus());
+        int current = steps.indexOf(order.getFulfilmentStatus() == FulfilmentStatus.DELIVERY_FAILED
+                ? FulfilmentStatus.ON_THE_WAY : order.getFulfilmentStatus());
         Div track = new Div();
         track.addClassName("tracker");
         for (int i = 0; i < steps.size(); i++) {

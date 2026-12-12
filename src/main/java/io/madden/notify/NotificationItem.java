@@ -13,6 +13,7 @@ public record NotificationItem(Long id, UserNotification.Type type, String title
 
     /** True for notifications that are bad news (shown in red). */
     public boolean negative() {
-        return type == UserNotification.Type.PAYMENT_FAILED || type == UserNotification.Type.ORDER_CANCELLED;
+        return type == UserNotification.Type.PAYMENT_FAILED || type == UserNotification.Type.ORDER_CANCELLED
+                || type == UserNotification.Type.DELIVERY_FAILED;
     }
 }
