@@ -1,5 +1,8 @@
 package io.madden.auth;
 
+import org.springframework.http.HttpHeaders;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletResponse;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
@@ -25,11 +28,14 @@ public class GoogleAuthController {
     private final GoogleIdTokenVerifier verifier;
     private final CustomerRepository customers;
     private final AdminAccessService adminAccess;
+    private final RememberMeService remember;
 
-    public GoogleAuthController(@Value("${google.client-id:}") String clientId, CustomerRepository customers, AdminAccessService adminAccess) throws Exception {
+    public GoogleAuthController(@Value("${google.client-id:}") String clientId, CustomerRepository customers, AdminAccessService adminAccess,
+                                RememberMeService remember) throws Exception {
         this.clientId = clientId;
         this.customers = customers;
         this.adminAccess = adminAccess;
+        this.remember = remember;
         this.verifier = new GoogleIdTokenVerifier.Builder(
                 GoogleNetHttpTransport.newTrustedTransport(),
                 JacksonFactory.getDefaultInstance())
@@ -38,7 +44,7 @@ public class GoogleAuthController {
     }
 
     @PostMapping("/google")
-    public ResponseEntity<?> google(@RequestBody Map<String, String> body, HttpServletRequest request) throws Exception {
+    public ResponseEntity<?> google(@RequestBody Map<String, String> body, HttpServletRequest request, HttpServletResponse response) throws Exception {
         if (clientId.isBlank()) return ResponseEntity.status(503).body(Map.of("message", "Google Sign-In is not configured yet."));
         String credential = body.getOrDefault("credential", "");
         if (credential.isBlank()) return ResponseEntity.badRequest().body(Map.of("message", "Missing Google credential."));
@@ -68,6 +74,20 @@ public class GoogleAuthController {
         if (request.getSession(false) != null) request.changeSessionId();
         HttpSession session = request.getSession(true);
         session.setAttribute(AuthService.SESSION_KEY, new ShopUser(sub, email, name, picture));
+        // Keep them signed in on this browser after the session ends (idle timeout, restart, redeploy).
+        response.addHeader(HttpHeaders.SET_COOKIE,
+                remember.cookie(remember.issue(sub), RememberMeFilter.isSecure(request)).toString());
         return ResponseEntity.ok(Map.of("authenticated", true));
+    }
+
+    /** Sign out: forget this browser's remembered login, end the session and clear the cookie. */
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse response) {
+        Cookie c = RememberMeFilter.cookie(request);
+        if (c != null) remember.revoke(c.getValue());
+        response.addHeader(HttpHeaders.SET_COOKIE, remember.clearCookie(RememberMeFilter.isSecure(request)).toString());
+        HttpSession session = request.getSession(false);
+        if (session != null) session.invalidate();
+        return ResponseEntity.ok(Map.of("authenticated", false));
     }
 }

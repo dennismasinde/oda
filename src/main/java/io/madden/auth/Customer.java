@@ -80,6 +80,7 @@ public class Customer {
     public String getGoogleSub() { return googleSub; }
     public String getEmail() { return email; }
     public String getFullName() { return fullName; }
+    public String getPictureUrl() { return pictureUrl; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getLastLoginAt() { return lastLoginAt; }
     public String getPhone() { return phone; }

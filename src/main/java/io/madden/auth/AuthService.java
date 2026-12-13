@@ -27,9 +27,9 @@ public class AuthService {
         return o instanceof ShopUser u ? Optional.of(u) : Optional.empty();
     }
 
-    /** Ends the session (and with it the cart) and returns to the shop front page. */
+    /** Signs out of this browser: forgets the remembered login, ends the session (and with it the cart) and returns to the front page. */
     public void logout() {
-        UI.getCurrent().getPage().setLocation("/");
-        VaadinSession.getCurrent().getSession().invalidate();
+        UI.getCurrent().getPage().executeJs(
+                "fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'}).finally(function(){window.location.href='/';});");
     }
 }
