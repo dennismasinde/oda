@@ -23,7 +23,7 @@ import static io.madden.ui.AdminUi.*;
 class AdminsPanel extends Div {
 
     private static final String ROLE_HELP = "Super admin: everything, including staff accounts. Admin: products, stock, orders, customers and reports. "
-            + "Inventory manager: products, categories and stock. Order manager: packing, dispatch and handing orders over (with the ID check). "
+            + "Inventory manager: products, categories and stock. Order manager: packing, dispatch and handing orders over (with the ID check). Delivery: sees only the orders assigned to them and records whether each delivery succeeded (with the ID check). "
             + "Staff sign in with the Google account whose email you add here; changes apply on their next click.";
 
     private final AdminServices s;
@@ -41,7 +41,7 @@ class AdminsPanel extends Div {
         if (me.getRole() == AdminRole.SUPER_ADMIN) {
             EmailField email = new EmailField("Google account email");
             ComboBox<AdminRole> role = new ComboBox<>("Role");
-            role.setItems(AdminRole.ADMIN, AdminRole.INVENTORY_MANAGER, AdminRole.ORDER_MANAGER);
+            role.setItems(AdminRole.ADMIN, AdminRole.INVENTORY_MANAGER, AdminRole.ORDER_MANAGER, AdminRole.DELIVERY);
             role.setItemLabelGenerator(AdminRole::label);
             role.setValue(AdminRole.ADMIN);
             Button invite = primary("Add staff member", VaadinIcon.PLUS, e -> {
