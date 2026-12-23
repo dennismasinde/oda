@@ -37,14 +37,23 @@ public class AdminView extends Div implements BeforeEnterObserver, PanelHost {
     static {
         SECTIONS.put("Overview", new Section("Overview", "Sales, fulfilment and what needs attention.", VaadinIcon.DASHBOARD));
         SECTIONS.put("Orders", new Section("Orders", "Packing, dispatch, ID-checked handover and order history.", VaadinIcon.CART));
-        SECTIONS.put("Products", new Section("Products", "Bottles and packs: details, prices and photos.", VaadinIcon.CART_O));
-        SECTIONS.put("Stock", new Section("Stock", "What is on the shelf, deliveries, counts and the log.", VaadinIcon.ARCHIVE));
-        SECTIONS.put("Categories", new Section("Categories", "How the shop is organised.", VaadinIcon.TAGS));
         SECTIONS.put("Customers", new Section("Customers", "Who has signed up, what they bought, and blocking.", VaadinIcon.USER_CARD));
+        SECTIONS.put("Products", new Section("Products", "Bottles and packs: details, prices and photos.", VaadinIcon.CART_O));
+        SECTIONS.put("Categories", new Section("Categories", "How the shop is organised.", VaadinIcon.TAGS));
+        SECTIONS.put("Stock", new Section("Stock", "What is on the shelf, deliveries, counts and the log.", VaadinIcon.ARCHIVE));
         SECTIONS.put("Administrators", new Section("Staff", "Who can manage this shop.", VaadinIcon.USERS));
     }
 
+    /** Sidebar groups; the sections above are declared in this order so each group is contiguous. */
+    private static final Map<String, String> GROUP_OF = Map.of(
+            "Overview", "MAIN", "Orders", "COMMERCE", "Customers", "COMMERCE", "Products", "CATALOG", "Categories", "CATALOG",
+            "Stock", "STOCK", "Administrators", "MANAGEMENT");
+
     private final AdminServices services;
+    private final Div headerActions = new Div();                 // buttons at the top right of the page header
+    private final Map<String, Object> uiState = new HashMap<>();   // filters and pages, kept while a section is rebuilt
+    private boolean sidebarCollapsed;
+    private Div collapseToggle;
     private final Div sidebarNav = new Div();
     private final Div content = new Div();
     private final Div panel = new Div();
@@ -67,18 +76,42 @@ public class AdminView extends Div implements BeforeEnterObserver, PanelHost {
         addClassName("admin-shell");
         Div sidebar = new Div();
         sidebar.addClassName("admin-sidebar");
-        Span label = new Span("WORKSPACE");
-        label.addClassName("admin-sidebar-label");
+        collapseToggle = new Div();
+        collapseToggle.addClassName("admin-collapse");
+        makeButton(collapseToggle, () -> setSidebarCollapsed(!sidebarCollapsed, true));
+        setSidebarCollapsed(false, false);
         sidebarNav.addClassName("admin-nav");
-        sidebar.add(label, sidebarNav);
+        sidebar.add(collapseToggle, sidebarNav);
 
         header.addClassNames("admin-header", "page-heading");
+        headerActions.addClassName("admin-header-actions");
         panel.addClassName("admin-panel");
         content.addClassName("admin-content");
         content.add(header, panel);
         add(sidebar, content, bottomBackdrop, bottomNav);
         buildNav();
         show("Overview");
+    }
+
+    @Override
+    protected void onAttach(com.vaadin.flow.component.AttachEvent attachEvent) {
+        super.onAttach(attachEvent);
+        attachEvent.getUI().getPage()
+                .executeJs("try { return localStorage.getItem('oda.admin.sidebar'); } catch (e) { return null; }")
+                .then(String.class, v -> setSidebarCollapsed("collapsed".equals(v), false));
+    }
+
+    private void setSidebarCollapsed(boolean collapsed, boolean remember) {
+        sidebarCollapsed = collapsed;
+        setClassName("sidebar-collapsed", collapsed);
+        collapseToggle.removeAll();
+        collapseToggle.add((collapsed ? VaadinIcon.ANGLE_DOUBLE_RIGHT : VaadinIcon.ANGLE_DOUBLE_LEFT).create(), new Span("Collapse sidebar"));
+        collapseToggle.getElement().setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+        collapseToggle.getElement().setAttribute("title", collapsed ? "Expand sidebar" : "Collapse sidebar");
+        if (remember) {
+            com.vaadin.flow.component.UI.getCurrent().getPage()
+                    .executeJs("try { localStorage.setItem('oda.admin.sidebar', $0); } catch (e) {}", collapsed ? "collapsed" : "open");
+        }
     }
 
     @Override
@@ -93,11 +126,20 @@ public class AdminView extends Div implements BeforeEnterObserver, PanelHost {
     private void buildNav() {
         sidebarNav.removeAll();
         navItems.clear();
+        String[] lastGroup = {null};
         SECTIONS.forEach((key, section) -> {
             if (!services.allowed(key)) return;
+            String group = GROUP_OF.getOrDefault(key, "MORE");
+            if (!group.equals(lastGroup[0])) {
+                Span g = new Span(group);
+                g.addClassName("admin-nav-group");
+                sidebarNav.add(g);
+                lastGroup[0] = group;
+            }
             Icon icon = section.icon().create();
             Div item = new Div(icon, new Span(section.title()));
             item.addClassName("admin-nav-item");
+            item.getElement().setAttribute("title", section.title());
             item.addClickListener(e -> show(key));
             navItems.put(key, item);
             sidebarNav.add(item);
@@ -185,6 +227,10 @@ public class AdminView extends Div implements BeforeEnterObserver, PanelHost {
     @Override
     public void show(String section) {
         if (!SECTIONS.containsKey(section) || !services.allowed(section)) section = "Overview";
+        if (!section.equals(current)) {   // arriving from another section: start with clean filters (a refresh keeps them)
+            String prefix = section.toLowerCase(java.util.Locale.ROOT) + ".";
+            uiState.keySet().removeIf(k -> k.startsWith(prefix));
+        }
         current = section;
         navItems.forEach((k, item) -> item.setClassName("active", k.equals(current)));
         bottomItems.forEach((k, item) -> item.setClassName("active", k.equals(current)));
@@ -193,13 +239,16 @@ public class AdminView extends Div implements BeforeEnterObserver, PanelHost {
 
         Section s = SECTIONS.get(section);
         header.removeAll();
+        headerActions.removeAll();
         Span eyebrow = new Span("ADMINISTRATION");
         eyebrow.addClassName("eyebrow");
         H1 title = new H1(s.title());
         title.addClassName("page-title");
         Paragraph sub = new Paragraph(s.subtitle());
         sub.addClassName("page-subtitle");
-        header.add(eyebrow, title, sub);
+        Div heading = new Div(eyebrow, title, sub);
+        heading.addClassName("admin-heading");
+        header.add(heading, headerActions);
 
         panel.removeAll();
         try {
@@ -220,4 +269,10 @@ public class AdminView extends Div implements BeforeEnterObserver, PanelHost {
 
     @Override
     public void refresh() { show(current); }
+
+    @Override
+    public void headerAction(com.vaadin.flow.component.Component action) { headerActions.add(action); }
+
+    @Override
+    public Map<String, Object> state() { return uiState; }
 }

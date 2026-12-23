@@ -1,5 +1,9 @@
 package io.madden.ui;
 
+import com.vaadin.flow.component.Component;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.Map;
+import java.util.Locale;
 import com.vaadin.flow.component.AttachEvent;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.UI;
@@ -39,13 +43,41 @@ class OrdersPanel extends Div {
     private final AdminServices s;
     private final PanelHost host;
     private final Div board = new Div();
+    private final Map<String, Object> st;
+    private final AtomicReference<List<CustomerOrder>> shownOrders = new AtomicReference<>(List.of());
+
+    private enum Filter {
+        ALL("All"), PAID("Paid"), PENDING("Awaiting payment"), FAILED("Delivery failed"), CANCELLED("Cancelled");
+        private final String label;
+        Filter(String label) { this.label = label; }
+        boolean matches(CustomerOrder o) {
+            OrderStatus x = o.getStatus();
+            return switch (this) {
+                case ALL -> true;
+                case PAID -> x == OrderStatus.PAID;
+                case PENDING -> x == OrderStatus.PENDING_PAYMENT;
+                case FAILED -> x == OrderStatus.PAID && o.getFulfilmentStatus() == FulfilmentStatus.DELIVERY_FAILED;
+                case CANCELLED -> x != OrderStatus.PAID && x != OrderStatus.PENDING_PAYMENT;
+            };
+        }
+    }
     private UI pollUi;
     private Registration pollRegistration;
 
     OrdersPanel(AdminServices s, PanelHost host) {
         this.s = s;
         this.host = host;
+        this.st = host.state();
         addClassName("admin-panel");
+        host.headerAction(csvButton("Export CSV", "orders.csv", () -> {
+            StringBuilder sb = new StringBuilder("Order,Customer,Email,Type,Total (KES),Payment,Fulfilment,Rider,Placed\n");
+            for (CustomerOrder o : shownOrders.get())
+                sb.append(csvCell(o.getOrderNumber())).append(',').append(csvCell(o.getCustomerName())).append(',').append(csvCell(o.getCustomerEmail())).append(',')
+                  .append(csvCell(o.getFulfilmentType().label())).append(',').append(o.getTotal()).append(',').append(o.getStatus()).append(',')
+                  .append(csvCell(o.getStatus() == OrderStatus.PAID ? o.getFulfilmentStatus().label(o.getFulfilmentType()) : "")).append(',')
+                  .append(csvCell(o.getAssignedTo())).append(',').append(csvCell(DATE.format(o.getCreatedAt()))).append('\n');
+            return sb.toString();
+        }));
 
         Button refresh = new Button("Refresh", VaadinIcon.REFRESH.create(), e -> renderBoard());
         refresh.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
@@ -210,7 +242,51 @@ class OrdersPanel extends Div {
     // ------------------------------------------------------------------ history
 
     private Div historyCard() {
-        List<CustomerOrder> list = s.orders.findTop200ByOrderByCreatedAtDesc();
+        List<CustomerOrder> all = s.orders.findTop200ByOrderByCreatedAtDesc();
+        TextField search = searchField("Search order, customer or email");
+        search.setValue(pick(st, "orders.q", ""));
+        Div chips = new Div();
+        chips.addClassName("filter-chips");
+        Div results = new Div();
+        search.addValueChangeListener(e -> { st.put("orders.q", e.getValue() == null ? "" : e.getValue().trim()); st.put("orders.page", 0); renderHistory(all, chips, results); });
+        Div tools = new Div(search);
+        tools.addClassName("admin-tools");
+        Div card = card(cardHead("All orders (latest 200)", null), chips, tools, results);
+        renderHistory(all, chips, results);
+        return card;
+    }
+
+    private void renderHistory(List<CustomerOrder> all, Div chips, Div results) {
+        Filter filter = Filter.valueOf(pick(st, "orders.status", "ALL"));
+        chips.removeAll();
+        for (Filter f : Filter.values()) {
+            long n = all.stream().filter(f::matches).count();
+            chips.add(filterChip(f.label, n, f == filter, () -> { st.put("orders.status", f.name()); st.put("orders.page", 0); renderHistory(all, chips, results); }));
+        }
+        String q = pick(st, "orders.q", "").toLowerCase(Locale.ROOT);
+        List<CustomerOrder> filtered = all.stream()
+                .filter(filter::matches)
+                .filter(o -> q.isEmpty()
+                        || String.valueOf(o.getOrderNumber()).toLowerCase(Locale.ROOT).contains(q)
+                        || String.valueOf(o.getCustomerName()).toLowerCase(Locale.ROOT).contains(q)
+                        || String.valueOf(o.getCustomerEmail()).toLowerCase(Locale.ROOT).contains(q))
+                .toList();
+        shownOrders.set(filtered);
+
+        int pages = Math.max(1, (filtered.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int pageNo = Math.min(pick(st, "orders.page", 0), pages - 1);
+        st.put("orders.page", pageNo);
+        int from = pageNo * PAGE_SIZE;
+        int to = Math.min(filtered.size(), from + PAGE_SIZE);
+
+        results.removeAll();
+        if (filtered.isEmpty()) {
+            Paragraph none = new Paragraph("No orders match these filters.");
+            none.addClassName("muted");
+            results.add(none);
+            return;
+        }
+        List<CustomerOrder> page = filtered.subList(from, to);
         Grid<CustomerOrder> g = styledGrid();
         g.addColumn(CustomerOrder::getOrderNumber).setHeader("Order").setAutoWidth(true);
         g.addColumn(CustomerOrder::getCustomerName).setHeader("Customer");
@@ -220,31 +296,54 @@ class OrdersPanel extends Div {
         g.addColumn(o -> o.getStatus() == OrderStatus.PAID ? o.getFulfilmentStatus().label(o.getFulfilmentType()) : "").setHeader("Fulfilment");
         g.addColumn(o -> o.getAssignedTo() == null ? "" : o.getAssignedTo()).setHeader("Rider");
         g.addColumn(o -> DATE.format(o.getCreatedAt())).setHeader("Placed").setAutoWidth(true);
-        g.addComponentColumn(o -> {
-            Button details = small("Details", null, e -> details(o.getOrderNumber()));
-            if (o.getStatus() != OrderStatus.PENDING_PAYMENT) return details;
-            Button cancel = small("Cancel order", null, e -> {
-                try {
-                    s.orderService.cancelPending(o.getOrderNumber(), s.requireAdmin("Orders").getEmail());
-                    host.refresh();
-                    Notification.show("Order cancelled and its stock released");
-                } catch (Exception ex) { fail(ex); }
-            }, ButtonVariant.LUMO_ERROR);
-            return row(details, cancel);
-        }).setHeader("Manage").setAutoWidth(true);
-        var data = g.setItems(list);
+        g.addComponentColumn(this::orderActions).setHeader("Manage").setAutoWidth(true);
+        g.setItems(page);
+        Div gridWrap = new Div(g);
+        gridWrap.addClassName("admin-grid-wrap");
 
-        TextField search = searchField("Search order, customer or email");
-        search.addValueChangeListener(e -> {
-            String q = e.getValue() == null ? "" : e.getValue().trim().toLowerCase();
-            data.setFilter(o -> q.isEmpty()
-                    || o.getOrderNumber().toLowerCase().contains(q)
-                    || o.getCustomerName().toLowerCase().contains(q)
-                    || o.getCustomerEmail().toLowerCase().contains(q));
-        });
-        Div tools = new Div(search);
-        tools.addClassName("admin-tools");
-        return card(cardHead("All orders (latest 200)", null), tools, g);
+        Div cards = new Div();
+        cards.addClassName("admin-card-list");
+        for (CustomerOrder o : page) {
+            Span number = new Span(o.getOrderNumber());
+            number.addClassName("aoc-number");
+            Div top = new Div(number, Ui.statusPill(o.getStatus()));
+            top.addClassName("aoc-top");
+            Span who = new Span(String.valueOf(o.getCustomerName()) + " \u00b7 " + o.getFulfilmentType().label());
+            who.addClassName("muted");
+            Span total = new Span(s.money(o.getTotal()));
+            total.addClassName("aoc-total");
+            Div line = new Div(total);
+            if (o.getStatus() == OrderStatus.PAID) line.add(new Span(o.getFulfilmentStatus().label(o.getFulfilmentType())));
+            if (o.getAssignedTo() != null) {
+                Span rider = new Span("Rider: " + o.getAssignedTo());
+                rider.addClassName("muted");
+                line.add(rider);
+            }
+            line.addClassName("aoc-line");
+            Span placed = new Span(DATE.format(o.getCreatedAt()));
+            placed.addClassName("muted");
+            Div card = new Div(top, who, line, placed, orderActions(o));
+            card.addClassName("admin-order-card");
+            cards.add(card);
+        }
+        results.add(gridWrap, cards, listFooter(from, to, filtered.size(), "order", pageNo, pages,
+                n -> { st.put("orders.page", n); renderHistory(all, chips, results); }));
+    }
+
+    /** Details, and Cancel for an order that has not been paid. */
+    private Component orderActions(CustomerOrder o) {
+        Button details = outlined("Details", null, e -> details(o.getOrderNumber()));
+        if (o.getStatus() != OrderStatus.PENDING_PAYMENT) return details;
+        Button cancel = small("Cancel order", null, e -> {
+            try {
+                s.orderService.cancelPending(o.getOrderNumber(), s.requireAdmin("Orders").getEmail());
+                host.refresh();
+                Notification.show("Order cancelled and its stock released");
+            } catch (Exception ex) { fail(ex); }
+        }, ButtonVariant.LUMO_ERROR);
+        Div d = new Div(details, cancel);
+        d.addClassName("row-actions");
+        return d;
     }
 
     private void details(String orderNumber) {

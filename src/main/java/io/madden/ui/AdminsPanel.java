@@ -1,5 +1,7 @@
 package io.madden.ui;
 
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.ComboBox;
@@ -34,12 +36,12 @@ class AdminsPanel extends Div {
         this.host = host;
         addClassName("admin-panel");
         AdminAccount me = s.auth.currentAdmin().orElseThrow();
-        Paragraph who = new Paragraph("Signed in as " + me.getEmail() + " · " + me.getRole().label());
-        who.addClassName("muted");
-        Div top = card(who);
+        boolean owner = me.getRole() == AdminRole.SUPER_ADMIN;
+        add(callout("Signed in as " + me.getEmail() + " \u00b7 " + me.getRole().label()));
 
-        if (me.getRole() == AdminRole.SUPER_ADMIN) {
+        if (owner) {
             EmailField email = new EmailField("Google account email");
+            email.setPlaceholder("e.g. name@company.com");
             ComboBox<AdminRole> role = new ComboBox<>("Role");
             role.setItems(AdminRole.ADMIN, AdminRole.INVENTORY_MANAGER, AdminRole.ORDER_MANAGER, AdminRole.DELIVERY);
             role.setItemLabelGenerator(AdminRole::label);
@@ -54,33 +56,74 @@ class AdminsPanel extends Div {
             HorizontalLayout form = new HorizontalLayout(email, role, invite);
             form.setAlignItems(FlexComponent.Alignment.END);
             form.setWidthFull();
+            Paragraph sub = new Paragraph("Grant store management permissions to a team member.");
+            sub.addClassName("muted");
             Paragraph help = new Paragraph(ROLE_HELP);
             help.addClassName("muted");
-            top.add(form, help);
+            add(card(cardHead("Add new staff member", null), sub, form, help));
         }
 
+        List<AdminAccount> list = s.admins.findAllByOrderByEmailAsc();
         Grid<AdminAccount> g = styledGrid();
-        g.addColumn(AdminAccount::getEmail).setHeader("Email").setFlexGrow(1);
-        g.addColumn(a -> a.getRole().label()).setHeader("Role");
+        g.addComponentColumn(a -> emailCell(a, me)).setHeader("Email").setFlexGrow(1);
+        g.addComponentColumn(AdminsPanel::roleTag).setHeader("Role").setAutoWidth(true);
         g.addComponentColumn(a -> a.isEnabled() ? pill("Enabled", "pill-green") : pill("Disabled", "pill-grey")).setHeader("Status");
         g.addColumn(a -> a.getLastLoginAt() == null ? "Never" : DATE.format(a.getLastLoginAt())).setHeader("Last login");
-        if (me.getRole() == AdminRole.SUPER_ADMIN) {
-            g.addComponentColumn(a -> {
-                boolean self = a.getId().equals(me.getId());
-                Button role = small("Change role", VaadinIcon.EDIT, e -> changeRole(a));
-                Button toggle = small(a.isEnabled() ? "Disable" : "Enable", null, e -> {
-                    try {
-                        s.access.setEnabled(s.requireAdmin("Administrators"), a.getId(), !a.isEnabled());
-                        host.refresh();
-                    } catch (Exception ex) { fail(ex); }
-                });
-                Button delete = small("Delete", VaadinIcon.TRASH, e -> delete(a), ButtonVariant.LUMO_ERROR);
-                for (Button b : List.of(role, toggle, delete)) b.setEnabled(!self);   // you can't change, disable or delete yourself
-                return row(role, toggle, delete);
-            }).setHeader("Manage").setAutoWidth(true);
+        if (owner) g.addComponentColumn(a -> actions(a, me)).setHeader("Manage").setAutoWidth(true);
+        g.setItems(list);
+        Div gridWrap = new Div(g);
+        gridWrap.addClassName("admin-grid-wrap");
+
+        Div cards = new Div();
+        cards.addClassName("admin-card-list");
+        for (AdminAccount a : list) {
+            Div top = new Div(emailCell(a, me), a.isEnabled() ? pill("Enabled", "pill-green") : pill("Disabled", "pill-grey"));
+            top.addClassName("aoc-top");
+            Span login = new Span("Last login: " + (a.getLastLoginAt() == null ? "never" : DATE.format(a.getLastLoginAt())));
+            login.addClassName("muted");
+            Div card = new Div(top, roleTag(a), login);
+            if (owner) card.add(actions(a, me));
+            card.addClassName("admin-order-card");
+            cards.add(card);
         }
-        g.setItems(s.admins.findAllByOrderByEmailAsc());
-        add(top, card(g));
+        add(card(gridWrap, cards));
+    }
+
+    private static Component emailCell(AdminAccount a, AdminAccount me) {
+        Div d = new Div(new Span(a.getEmail()));
+        d.addClassName("email-cell");
+        if (a.getId().equals(me.getId())) {
+            Span you = new Span("You");
+            you.addClassName("you-badge");
+            d.add(you);
+        }
+        return d;
+    }
+
+    private static Span roleTag(AdminAccount a) {
+        Span t = new Span(a.getRole().label());
+        t.addClassName("role-tag");
+        return t;
+    }
+
+    /** Change role, Disable and Delete. For your own row they are replaced by a short note: you can't change yourself. */
+    private Component actions(AdminAccount a, AdminAccount me) {
+        if (a.getId().equals(me.getId())) {
+            Span note = new Span("This is you");
+            note.addClassName("muted");
+            return note;
+        }
+        Button role = outlined("Change role", VaadinIcon.EDIT, e -> changeRole(a));
+        Button toggle = outlined(a.isEnabled() ? "Disable" : "Enable", null, e -> {
+            try {
+                s.access.setEnabled(s.requireAdmin("Administrators"), a.getId(), !a.isEnabled());
+                host.refresh();
+            } catch (Exception ex) { fail(ex); }
+        });
+        Button delete = small("Delete", VaadinIcon.TRASH, e -> delete(a), ButtonVariant.LUMO_ERROR);
+        Div d = new Div(role, toggle, delete);
+        d.addClassName("row-actions");
+        return d;
     }
 
     private void changeRole(AdminAccount target) {

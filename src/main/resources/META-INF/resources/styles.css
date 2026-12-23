@@ -555,3 +555,74 @@ vaadin-grid::part(blocked-row) { opacity:.6; }
 .delivery-links { display:flex; gap:1rem; font-weight:700; font-size:.9rem; margin:.3rem 0; }
 .delivery-failed-note { margin:.75rem 0; padding:.75rem 1rem; border-radius:1rem; background:#fef2f2; color:#991b1b; font-weight:600; }
 
+
+/* ==========================================================================
+   Administration shell and list pattern: grouped, collapsible sidebar; page header with actions;
+   filter chips; table on desktop and cards on phones; pager. (Same pattern as the other shops.)
+   ========================================================================== */
+.admin-collapse { display:flex; align-items:center; gap:.7rem; padding:.55rem .85rem; margin:0 0 .5rem; border-radius:.875rem; cursor:pointer;
+  color:rgba(255,255,255,.72); font-weight:650; font-size:.85rem; border-bottom:1px solid rgba(255,255,255,.08); }
+.admin-collapse:hover { color:#fff; background:rgba(255,255,255,.07); }
+.admin-collapse vaadin-icon { width:1rem; height:1rem; flex:none; }
+.admin-nav-group { display:block; margin:.9rem .6rem .3rem; font-size:.65rem; font-weight:800; letter-spacing:.16em; color:rgba(255,255,255,.5); }
+.admin-shell.sidebar-collapsed { grid-template-columns:4.75rem minmax(0,1fr); }
+.sidebar-collapsed .admin-sidebar { padding:.6rem; }
+.sidebar-collapsed .admin-nav-group { display:none; }
+.sidebar-collapsed .admin-nav-item span, .sidebar-collapsed .admin-collapse span { display:none; }
+.sidebar-collapsed .admin-nav-item, .sidebar-collapsed .admin-collapse { justify-content:center; padding-left:0; padding-right:0; }
+
+.admin-header { display:flex; align-items:flex-end; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
+.admin-heading { min-width:0; }
+.admin-header-actions { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; }
+.admin-header-actions:empty { display:none; }
+.admin-export { text-decoration:none; }
+
+.admin-callout { display:flex; align-items:flex-start; gap:.7rem; padding:.8rem 1rem; margin:0 0 1rem; border:1px solid var(--shop-border); border-radius:1rem;
+  background:var(--shop-soft); color:var(--neutral-fg); font-size:.9rem; line-height:1.5; }
+.admin-callout vaadin-icon { width:1.1rem; height:1.1rem; flex:none; margin-top:.15rem; color:var(--shop-muted); }
+
+.filter-chips { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:0 0 1rem; }
+.filter-chip { display:inline-flex; align-items:center; gap:.5rem; padding:.4rem .85rem; border:1px solid var(--shop-border); border-radius:62.4375rem; background:#fff;
+  color:var(--shop-ink); font-weight:650; font-size:.88rem; cursor:pointer; user-select:none; }
+.filter-chip:hover { border-color:var(--shop-accent); }
+.filter-chip.active { background:var(--shop-soft); border-color:var(--shop-accent); color:var(--shop-accent); }
+.filter-chip .count { min-width:1.35rem; padding:.05rem .4rem; border-radius:62.4375rem; background:var(--neutral-bg); font-size:.75rem; text-align:center; color:var(--neutral-fg); }
+.filter-chip.active .count { background:#fff; }
+.chip-divider { width:1px; align-self:stretch; background:var(--shop-border); margin:.15rem .25rem; }
+.admin-filter { min-width:11rem; }
+.row-actions { display:flex; gap:.4rem; flex-wrap:nowrap; }
+.admin-list-footer { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-top:1rem; }
+.admin-pager { display:flex; align-items:center; gap:.35rem; flex-wrap:wrap; }
+.admin-pager vaadin-button.current { background:var(--shop-accent); color:#fff; }
+.pager-gap { color:var(--shop-muted); padding:0 .15rem; }
+
+.admin-card-list { display:none; }
+.admin-product-card, .admin-order-card { display:flex; gap:.8rem; padding:.8rem; border:1px solid var(--shop-border); border-radius:1rem; background:#fff; }
+.admin-order-card { flex-direction:column; gap:.35rem; }
+.admin-product-card .admin-thumb { width:4rem; height:4rem; border-radius:.75rem; flex:none; object-fit:cover; }
+.apc-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:.3rem; }
+.apc-top, .aoc-top { display:flex; justify-content:space-between; align-items:flex-start; gap:.5rem; }
+.apc-name, .aoc-number { font-weight:800; line-height:1.25; }
+.apc-line, .aoc-line { display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; }
+.apc-price, .aoc-total { font-weight:800; }
+.apc-edit { display:flex; flex-direction:column; gap:.2rem; margin-top:.25rem; }
+.email-cell { display:flex; align-items:center; gap:.5rem; min-width:0; overflow-wrap:anywhere; }
+.you-badge { padding:.05rem .5rem; border-radius:62.4375rem; background:var(--shop-soft); border:1px solid var(--shop-border); font-size:.7rem; font-weight:700; }
+.role-tag { display:inline-block; align-self:flex-start; padding:.1rem .55rem; border:1px solid var(--shop-border); border-radius:.4rem; font-size:.72rem; font-weight:700; letter-spacing:.03em; }
+
+@media(max-width:860px) {
+  .admin-grid-wrap { display:none; }
+  .admin-card-list { display:grid; gap:.75rem; }
+  .filter-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .filter-chip { flex:none; }
+  .chip-divider { display:none; }
+  .admin-header { align-items:flex-start; }
+  .admin-header-actions { width:100%; }
+  .admin-header-actions > * { flex:1 1 auto; }
+  .admin-filter { flex:1 1 9rem; min-width:0; }
+}
+
+/* The collapsed sidebar only means something while the sidebar is shown: on tablets and phones the content takes the full width. */
+@media(max-width:860px) {
+  .admin-shell.sidebar-collapsed { grid-template-columns:minmax(0,1fr); }
+}
